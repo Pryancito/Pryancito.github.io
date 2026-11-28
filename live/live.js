@@ -35,8 +35,12 @@ function loadScript(src) {
 }
 
 // Descarga con progreso; si el fichero termina en .gz se descomprime aquí.
-async function fetchBytes(file, onProgress) {
-  const res = await fetch(new URL(file.url, here));
+async function fetchBytes(file, onProgress, version) {
+  // ?v= con el commit del manifest: al cambiar de versión no se reutiliza
+  // un núcleo viejo de la caché del navegador.
+  const url = new URL(file.url, here);
+  if (version) url.searchParams.set('v', version);
+  const res = await fetch(url);
   if (!res.ok || !res.body) throw new Error(`${file.url}: HTTP ${res.status}`);
   let got = 0;
   const counted = res.body.pipeThrough(new TransformStream({
@@ -89,14 +93,14 @@ async function boot() {
   if (why) { line(msg('unsupported', { why })); return; }
 
   try {
-    const manifest = await (await fetch(new URL('emu/manifest.json', here))).json();
+    const manifest = await (await fetch(new URL('emu/manifest.json', here), { cache: 'no-cache' })).json();
     const files = {};
     for (const f of manifest.files) {
       let shown = -1;
       files[f.path] = await fetchBytes(f, (got) => {
         const pct = Math.min(99, Math.floor(100 * got / f.size));
         if (pct !== shown) { shown = pct; xterm.write('\r' + dim(msg('download', { file: f.label, pct: pct + ' %' })) + '\x1b[K'); }
-      });
+      }, manifest.commit);
       xterm.write('\r' + dim(msg('download', { file: f.label, pct: '100 %' })) + '\x1b[K\r\n');
     }
     line(dim(msg('booting')));
